@@ -1,12 +1,19 @@
 import pygame
 import math
+import random
 
-
+# ==========================================
+# 1. INITIALIZATION & WINDOW SETUP
+# ==========================================
 pygame.init()
 pygame.display.set_caption("Platformer Game")
 screen = pygame.display.set_mode((800, 600))
 clock = pygame.time.Clock()
 
+# ==========================================
+# 2. PLAYER, WORLD & ENTITY VARIABLES
+# ==========================================
+# Player hitbox, physics, animation timers, and health
 player = pygame.Rect(100, 400, 44, 56)
 run_timer = 0
 velocity_y = 0
@@ -19,33 +26,94 @@ player_hp = 5
 player_max_hp = 5
 invincible_timer = 0
 
+# World platforms, collectibles, enemies, and projectiles
 platforms = [
-    pygame.Rect(0, 550, 3000, 50),    
-    pygame.Rect(200, 430, 180, 20),
-    pygame.Rect(480, 320, 180, 20),
-    pygame.Rect(780, 220, 200, 20),   
-    pygame.Rect(1080, 350, 220, 20),  
-    pygame.Rect(1300, 250, 200, 20)
+    pygame.Rect(0, 550, 3000, 50),
+    # pygame.Rect(200, 430, 180, 20),
+    # pygame.Rect(480, 320, 180, 20),
+    # pygame.Rect(780, 220, 200, 20),
+    # pygame.Rect(1080, 350, 220, 20),
+    # pygame.Rect(1300, 250, 200, 20)
 ]
+healing = []
+enemies = []
+blasts = []
+farthest_x = 800
 
-healing = [
-    pygame.Rect(250, 405, 20, 20)
-    ]
-
+# Legacy single-enemy variables (kept for reference)
 enemy = pygame.Rect(500, 280, 40, 40)
 enemy_speed = 3
 enemy_max_hp = 3
 enemy_hp = 3
-blasts = []
+
+# ==========================================
+# 3. HELPER FUNCTIONS
+# ==========================================
+def generate_world():
+    """Procedurally generates floor chunks, floating platforms, enemies, and healing orbs ahead of the player."""
+    global farthest_x
+    while farthest_x < player.x + 1200:
+        # 1. Main floor chunk (with occasional jumpable gaps)
+        gap = random.choice([0, 0, 140])
+        floor_width = random.randint(450, 650)
+        farthest_x += gap
+        platforms.append(pygame.Rect(farthest_x, 550, floor_width, 50))
+
+        # 2. Spawn 1 clean floating platform centered in this chunk (no overlapping)
+        plat_w = random.randint(160, 220)
+        plat_x = farthest_x + (floor_width - plat_w) // 2
+        plat_y = random.choice([300, 380, 440])
+        platforms.append(pygame.Rect(plat_x, plat_y, plat_w, 20))
+
+        # 3. 50% chance for ONE enemy (either on the floating platform OR the floor)
+        if random.random() < 0.5:
+            if random.random() < 0.5:
+                enemies.append({
+                    "rect": pygame.Rect(plat_x + 20, plat_y - 40, 40, 40),
+                    "speed": random.choice([-2, 2]),
+                    "hp": 3,
+                    "max_hp": 3,
+                    "min_x": plat_x,
+                    "max_x": plat_x + plat_w
+                })
+            else:
+                enemies.append({
+                    "rect": pygame.Rect(farthest_x + 60, 510, 40, 40),
+                    "speed": random.choice([-3, 3]),
+                    "hp": 3,
+                    "max_hp": 3,
+                    "min_x": farthest_x + 20,
+                    "max_x": farthest_x + floor_width - 20
+                })
+
+        # 4. 25% chance for a healing orb high above the floating platform
+        if random.random() < 0.25:
+            healing.append(pygame.Rect(plat_x + plat_w // 2 - 10, plat_y - 30, 20, 20))
+
+        farthest_x += floor_width
 
 
+def draw_limb(pts, color, width=5):
+    """Draws a multi-segment limb with rounded joints."""
+    pygame.draw.lines(screen, color, False, pts, width)
+    for pt in pts:
+        pygame.draw.circle(screen, color, (int(pt[0]), int(pt[1])), width // 2)
+
+
+# ==========================================
+# 4. MAIN GAME LOOP
+# ==========================================
 running = True
 while running:
+    # ------------------------------------------
+    # A. INPUT & EVENT HANDLING
+    # ------------------------------------------
     keys = pygame.key.get_pressed()
     for event in pygame.event.get():
         if event.type == pygame.QUIT:
             running = False
         if event.type == pygame.KEYDOWN:
+            # Fire Kamehameha blast
             if event.key == pygame.K_SPACE:
                 blast_timer = 15
                 if facing == 1:
@@ -53,24 +121,37 @@ while running:
                 else:
                     rect = pygame.Rect(player.left - 15, player.y + 15, 15, 10)
                 blasts.append({"rect": rect, "dir": facing})
+            # Single & double jump triggers
             elif event.key == pygame.K_w and jumps_left > 0:
                 if jumps_left == 2:
                     jump_anim_timer = 4
                 elif jumps_left == 1:
                     flip_timer = 16
-                velocity_y = -14    
+                velocity_y = -14
                 jumps_left -= 1
 
+    # ------------------------------------------
+    # B. WORLD GENERATION & CLEANUP
+    # ------------------------------------------
+    generate_world()
+    platforms = [p for p in platforms if p.right > player.x - 1200]
+    healing = [h for h in healing if h.right > player.x - 1200]
+    enemies = [e for e in enemies if e["rect"].right > player.x - 1200]
+
+    # ------------------------------------------
+    # C. TIMERS & PLAYER MOVEMENT / PHYSICS
+    # ------------------------------------------
+    # Decrement active animation & invincibility timers
     if blast_timer > 0:
         blast_timer -= 1
     if jump_anim_timer > 0:
         jump_anim_timer -= 1
     if flip_timer > 0:
         flip_timer -= 1
-
     if invincible_timer > 0:
         invincible_timer -= 1
-    
+
+    # Horizontal movement
     moving = False
     if keys[pygame.K_a]:
         player.x -= 5
@@ -85,12 +166,14 @@ while running:
         run_timer += 0.2
     else:
         run_timer = 0
-    
+
+    # Left world boundary
     if player.left < 0:
         player.left = 0
-    #if player.right > 800:
-        #player.right = 800
+    # if player.right > 800:
+    #     player.right = 800
 
+    # Horizontal platform collisions
     for plat in platforms:
         if player.colliderect(plat):
             if keys[pygame.K_d]:
@@ -98,123 +181,125 @@ while running:
             elif keys[pygame.K_a]:
                 player.left = plat.right
 
+    # Gravity & vertical movement
     velocity_y += 0.7
     player.y += velocity_y
+    if player.top > 700:
+        print("Fell into the abyss! Game Over")
+        running = False
 
+    # Vertical platform collisions (landing & head-bonks)
     for plat in platforms:
         if player.colliderect(plat):
             if velocity_y > 0:
                 player.bottom = plat.top
                 velocity_y = 0
                 jumps_left = 2
-            # comment this out if you want to allow the player to jump through platforms from below
+            # Comment this out if you want to allow jumping through platforms from below
             elif velocity_y < 0:
                 player.top = plat.bottom
                 velocity_y = 0
-    
+
+    # ------------------------------------------
+    # D. PROJECTILES, ENEMIES & COLLECTIBLES LOGIC
+    # ------------------------------------------
+    # Move blasts and check collisions with enemies & platforms
     for blast in blasts[:]:
         blast["rect"].x += 12 * blast["dir"]
         if abs(blast["rect"].x - player.x) > 800:
             blasts.remove(blast)
-        elif enemy and blast["rect"].colliderect(enemy):
+            continue
+
+        hit_something = False
+        for e in enemies[:]:
+            if blast["rect"].colliderect(e["rect"]):
                 blasts.remove(blast)
-                enemy_hp -= 1
-                if enemy_hp <= 0:
-                    enemy = None
-        else:
-            for plat in platforms: 
+                e["hp"] -= 1
+                if e["hp"] <= 0:
+                    enemies.remove(e)
+                hit_something = True
+                break
+
+        if not hit_something:
+            for plat in platforms:
                 if blast["rect"].colliderect(plat):
                     blasts.remove(blast)
                     break
-        
 
-    if enemy:
-        enemy.x += enemy_speed
-        if enemy.left < 480 or enemy.right > 660:
-            enemy_speed *= -1
-        if player.colliderect(enemy) and invincible_timer <= 0:
-                player_hp -= 1
-                invincible_timer = 60  # Make the player invincible for 60 frames
-                if player_hp <= 0:
-                    print("Game Over")
+    # Update enemy patrol & player damage collisions
+    for e in enemies:
+        e["rect"].x += e["speed"]
+        if e["rect"].left < e["min_x"] or e["rect"].right > e["max_x"]:
+            e["speed"] *= -1
+        if player.colliderect(e["rect"]) and invincible_timer <= 0:
+            player_hp -= 1
+            invincible_timer = 60
+            if player_hp <= 0:
+                print("Game Over")
+                running = False
 
-    for heal in healing:
+    # Collect healing orbs if missing HP
+    for heal in healing[:]:
         if player.colliderect(heal):
             if player_hp < player_max_hp:
                 player_hp += 1
                 healing.remove(heal)
-            elif player_hp == player_max_hp:
-                pass
 
+    # ------------------------------------------
+    # E. CAMERA & RENDERING
+    # ------------------------------------------
     camera_x = player.centerx - 400
     camera_y = player.centery - 300
 
     screen.fill((30, 30, 40))
 
+    # Draw platforms
     for plat in platforms:
         pygame.draw.rect(screen, (80, 200, 120), plat.move(-camera_x, -camera_y))
 
+    # Draw animated stickman player
     p = player.move(-camera_x, -camera_y)
     front_color = (40, 200, 255)
     back_color = (20, 130, 185)
-
-    def draw_limb(pts, color, width=5):
-        pygame.draw.lines(screen, color, False, pts, width)
-        for pt in pts:
-            pygame.draw.circle(screen, color, (int(pt[0]), int(pt[1])), width // 2)
-
     cx = p.centerx
     cy = p.centery
 
-    # --- STATE 1: 4-FRAME DOUBLE JUMP FLIP ---
+    # State 1: 4-frame double jump flip
     if flip_timer > 0:
-        # Maps 16..1 into 4 distinct 90-degree flip frames (0, 1, 2, 3)
         flip_frame = (16 - flip_timer) // 4
-        angle = flip_frame * (math.pi / 2) * facing  # 0°, 90°, 180°, 270°
+        angle = flip_frame * (math.pi / 2) * facing
 
         def rot(ox, oy):
             rx = ox * math.cos(angle) - oy * math.sin(angle)
             ry = ox * math.sin(angle) + oy * math.cos(angle)
             return (cx + rx, cy + ry)
 
-        # Tucked back leg
         draw_limb([rot(0, 6), rot(facing * 7, 7), rot(facing * 3, 15)], back_color, 5)
-
-        # Tucked somersault pose rotated through 4 angles
         pygame.draw.circle(screen, front_color, (int(rot(0, -14)[0]), int(rot(0, -14)[1])), 8)
         draw_limb([rot(0, -7), rot(0, 6)], front_color, 6)
-        # Tucked front leg
         draw_limb([rot(0, 6), rot(facing * 10, 4), rot(facing * 6, 13)], front_color, 5)
-        # Tucked arms
         draw_limb([rot(0, -4), rot(facing * 9, -2), rot(facing * 7, 5)], front_color, 4)
 
-    # --- STATE 2: 4-FRAME GROUND JUMP (2 FRAMES SQUAT, 2 FRAMES PUSH-OFF) ---
+    # State 2: 4-frame ground jump (2 frames squat, 2 frames push-off)
     elif jump_anim_timer > 0:
         if jump_anim_timer >= 3:
-            # Frames 1-2: Deep crouch/squat before launch
             head_y, hip_y = p.y + 22, p.y + 44
             pygame.draw.circle(screen, front_color, (cx + facing * 3, head_y), 9)
             draw_limb([(cx + facing * 3, head_y + 7), (cx, hip_y)], front_color, 6)
-            # Bent knees squatting low
             draw_limb([(cx, hip_y), (cx + 11, hip_y + 4), (cx + 7, p.bottom - 2)], front_color, 5)
             draw_limb([(cx, hip_y), (cx - 11, hip_y + 4), (cx - 7, p.bottom - 2)], front_color, 5)
-            # Arms pulled back ready to swing up
             draw_limb([(cx + facing * 2, head_y + 11), (cx - facing * 10, head_y + 16), (cx - facing * 14, head_y + 12)], front_color, 4)
         else:
-            # Frames 3-4: Explosive upward stretch & push-off
             head_y, hip_y = p.y + 4, p.y + 32
             pygame.draw.circle(screen, front_color, (cx, head_y), 9)
             draw_limb([(cx, head_y + 7), (cx, hip_y)], front_color, 6)
-            # Straight extended legs pushing off
             draw_limb([(cx, hip_y), (cx - 3, p.bottom)], front_color, 5)
             draw_limb([(cx, hip_y), (cx + 3, p.bottom)], front_color, 5)
-            # Arms thrust upward
             draw_limb([(cx, head_y + 11), (cx - 7, head_y + 2), (cx - 5, head_y - 6)], front_color, 4)
             draw_limb([(cx, head_y + 11), (cx + 7, head_y + 2), (cx + 5, head_y - 6)], front_color, 4)
 
-    # --- STATE 3: MID-AIR SOARING STANCE (WHEN IN AIR & NOT FLIPPING) ---
+    # State 3: Mid-air soaring stance (in air & not flipping)
     elif jumps_left < 2:
-        # Sleek, aerodynamic soaring pose tilted slightly into the jump
         tilt = facing * 6
         head_x, head_y = cx + tilt, p.y + 12
         shoulder_x, shoulder_y = cx + (tilt // 2), p.y + 22
@@ -223,11 +308,9 @@ while running:
         draw_limb([(hip_x, hip_y), (hip_x - tilt + 3, p.bottom - 5)], back_color, 5)
         if blast_timer == 0:
             draw_limb([(shoulder_x, shoulder_y), (shoulder_x - facing * 8, shoulder_y + 11)], back_color, 4)
-        
 
         pygame.draw.circle(screen, front_color, (head_x, head_y), 9)
         draw_limb([(head_x, head_y + 7), (hip_x, hip_y)], front_color, 6)
-        # Straight trailing legs
         draw_limb([(hip_x, hip_y), (hip_x - tilt - 2, p.bottom - 3)], front_color, 5)
 
         if blast_timer > 0:
@@ -238,10 +321,9 @@ while running:
             pygame.draw.circle(screen, (150, 245, 255), orb_pos, 9)
             pygame.draw.circle(screen, (255, 255, 255), orb_pos, 5)
         else:
-            # Arms swept back like soaring/gliding through the air
             draw_limb([(shoulder_x, shoulder_y), (shoulder_x - facing * 11, shoulder_y + 8)], front_color, 4)
-            #draw_limb([(shoulder_x, shoulder_y), (shoulder_x - facing * 8, shoulder_y + 11)], back_color, 4)
-    # --- STATE 4 & 5: GROUNDED (4-FRAME RUN OR IDLE) ---
+
+    # State 4 & 5: Grounded (4-frame run or idle stance)
     else:
         lean = facing * 4 if run_timer > 0 else 0
         head_x, head_y = cx + lean, p.y + 10
@@ -305,44 +387,43 @@ while running:
         else:
             draw_limb([(shoulder_x, shoulder_y), (shoulder_x - 8, shoulder_y + 7), (shoulder_x - 6, shoulder_y + 14)], front_color, 4)
             draw_limb([(shoulder_x, shoulder_y), (shoulder_x + 8, shoulder_y + 7), (shoulder_x + 6, shoulder_y + 14)], front_color, 4)
-    
-    if enemy:
-        enemy_screen_rect = enemy.move(-camera_x, -camera_y)
-        pygame.draw.rect(screen, (255, 80, 80), enemy_screen_rect)
+
+    # Draw enemies and their health bars
+    for e in enemies:
+        e_screen = e["rect"].move(-camera_x, -camera_y)
+        pygame.draw.rect(screen, (255, 80, 80), e_screen)
 
         bar_width = 40
         bar_height = 6
-        bar_x = enemy_screen_rect.x
-        bar_y = enemy_screen_rect.top - 12
+        pygame.draw.rect(screen, (120, 30, 30), (e_screen.x, e_screen.top - 12, bar_width, bar_height))
+        green_width = int(bar_width * (e["hp"] / e["max_hp"]))
+        pygame.draw.rect(screen, (50, 230, 90), (e_screen.x, e_screen.top - 12, green_width, bar_height))
+
+    # Draw player health bar
+    if player:
+        player_screen_rect = player.move(-camera_x, -camera_y)
+        bar_width = 40
+        bar_height = 6
+        bar_x = player_screen_rect.x
+        bar_y = player_screen_rect.top - 12
 
         pygame.draw.rect(screen, (120, 30, 30), (bar_x, bar_y, bar_width, bar_height))
-        green_width = int(bar_width * (enemy_hp / enemy_max_hp))
+        green_width = int(bar_width * (player_hp / player_max_hp))
         pygame.draw.rect(screen, (50, 230, 90), (bar_x, bar_y, green_width, bar_height))
 
-    if player:
-            player_screen_rect = player.move(-camera_x, -camera_y)
-
-            bar_width = 40
-            bar_height = 6
-            bar_x = player_screen_rect.x
-            bar_y = player_screen_rect.top - 12
-            
-            pygame.draw.rect(screen, (120, 30, 30), (bar_x, bar_y, bar_width, bar_height))
-            green_width = int(bar_width * (player_hp / player_max_hp))
-            pygame.draw.rect(screen, (50, 230, 90), (bar_x, bar_y, green_width, bar_height))
-
+    # Draw blasts
     for blast in blasts:
         pygame.draw.rect(screen, (80, 230, 255), blast["rect"].move(-camera_x, -camera_y))
 
+    # Draw healing orbs with white cross
     for heal in healing:
         heal_screen = heal.move(-camera_x, -camera_y)
         cx, cy = heal_screen.center
         pygame.draw.circle(screen, (30, 180, 80), heal_screen.center, heal_screen.width // 2)
-
         pygame.draw.rect(screen, (255, 255, 255), (cx - 5, cy - 2, 10, 4))
         pygame.draw.rect(screen, (255, 255, 255), (cx - 2, cy - 5, 4, 10))
 
-    
+    # Flip display and cap at 60 FPS
     pygame.display.flip()
     clock.tick(60)
 
