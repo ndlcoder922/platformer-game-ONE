@@ -25,8 +25,12 @@ platforms = [
     pygame.Rect(480, 320, 180, 20),
     pygame.Rect(780, 220, 200, 20),   
     pygame.Rect(1080, 350, 220, 20),  
-    pygame.Rect(1400, 450, 250, 20),
+    pygame.Rect(1300, 250, 200, 20)
 ]
+
+healing = [
+    pygame.Rect(250, 405, 20, 20)
+    ]
 
 enemy = pygame.Rect(500, 280, 40, 40)
 enemy_speed = 3
@@ -66,7 +70,6 @@ while running:
 
     if invincible_timer > 0:
         invincible_timer -= 1
-    
     
     moving = False
     if keys[pygame.K_a]:
@@ -134,7 +137,14 @@ while running:
                 invincible_timer = 60  # Make the player invincible for 60 frames
                 if player_hp <= 0:
                     print("Game Over")
-                    
+
+    for heal in healing:
+        if player.colliderect(heal):
+            if player_hp < player_max_hp:
+                player_hp += 1
+                healing.remove(heal)
+            elif player_hp == player_max_hp:
+                pass
 
     camera_x = player.centerx - 400
     camera_y = player.centery - 300
@@ -167,12 +177,14 @@ while running:
             ry = ox * math.sin(angle) + oy * math.cos(angle)
             return (cx + rx, cy + ry)
 
+        # Tucked back leg
+        draw_limb([rot(0, 6), rot(facing * 7, 7), rot(facing * 3, 15)], back_color, 5)
+
         # Tucked somersault pose rotated through 4 angles
         pygame.draw.circle(screen, front_color, (int(rot(0, -14)[0]), int(rot(0, -14)[1])), 8)
         draw_limb([rot(0, -7), rot(0, 6)], front_color, 6)
-        # Tucked legs
+        # Tucked front leg
         draw_limb([rot(0, 6), rot(facing * 10, 4), rot(facing * 6, 13)], front_color, 5)
-        draw_limb([rot(0, 6), rot(facing * 7, 7), rot(facing * 3, 15)], back_color, 5)
         # Tucked arms
         draw_limb([rot(0, -4), rot(facing * 9, -2), rot(facing * 7, 5)], front_color, 4)
 
@@ -208,11 +220,15 @@ while running:
         shoulder_x, shoulder_y = cx + (tilt // 2), p.y + 22
         hip_x, hip_y = cx - (tilt // 2), p.y + 36
 
+        draw_limb([(hip_x, hip_y), (hip_x - tilt + 3, p.bottom - 5)], back_color, 5)
+        if blast_timer == 0:
+            draw_limb([(shoulder_x, shoulder_y), (shoulder_x - facing * 8, shoulder_y + 11)], back_color, 4)
+        
+
         pygame.draw.circle(screen, front_color, (head_x, head_y), 9)
         draw_limb([(head_x, head_y + 7), (hip_x, hip_y)], front_color, 6)
         # Straight trailing legs
         draw_limb([(hip_x, hip_y), (hip_x - tilt - 2, p.bottom - 3)], front_color, 5)
-        draw_limb([(hip_x, hip_y), (hip_x - tilt + 3, p.bottom - 5)], back_color, 5)
 
         if blast_timer > 0:
             elbow_x, hand_x = shoulder_x + facing * 12, shoulder_x + facing * 24
@@ -224,8 +240,7 @@ while running:
         else:
             # Arms swept back like soaring/gliding through the air
             draw_limb([(shoulder_x, shoulder_y), (shoulder_x - facing * 11, shoulder_y + 8)], front_color, 4)
-            draw_limb([(shoulder_x, shoulder_y), (shoulder_x - facing * 8, shoulder_y + 11)], back_color, 4)
-
+            #draw_limb([(shoulder_x, shoulder_y), (shoulder_x - facing * 8, shoulder_y + 11)], back_color, 4)
     # --- STATE 4 & 5: GROUNDED (4-FRAME RUN OR IDLE) ---
     else:
         lean = facing * 4 if run_timer > 0 else 0
@@ -318,6 +333,15 @@ while running:
 
     for blast in blasts:
         pygame.draw.rect(screen, (80, 230, 255), blast["rect"].move(-camera_x, -camera_y))
+
+    for heal in healing:
+        heal_screen = heal.move(-camera_x, -camera_y)
+        cx, cy = heal_screen.center
+        pygame.draw.circle(screen, (30, 180, 80), heal_screen.center, heal_screen.width // 2)
+
+        pygame.draw.rect(screen, (255, 255, 255), (cx - 5, cy - 2, 10, 4))
+        pygame.draw.rect(screen, (255, 255, 255), (cx - 2, cy - 5, 4, 10))
+
     
     pygame.display.flip()
     clock.tick(60)
