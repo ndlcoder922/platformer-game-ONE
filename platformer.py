@@ -99,6 +99,50 @@ def draw_limb(pts, color, width=5):
     for pt in pts:
         pygame.draw.circle(screen, color, (int(pt[0]), int(pt[1])), width // 2)
 
+def create_brick_tile():
+    """Create a 120x60 seamless stone brick surface to tile across the background."""
+    tile_w, tile_h = 120, 60
+    tile = pygame.Surface((tile_w, tile_h))
+    mortar_color = (12, 12, 16) # Shadow Mortar
+    stone_color = (26, 27, 34) # Dark castle stone
+    highlight_color = (35, 37, 46) # Subtle chipped top edge
+    shadow_color = (18, 19, 25) # Bottom bevel shadow
+
+    tile.fill (mortar_color)
+
+    # Top Row: 2 bricks
+    for col in range(2):
+        bx = col * 60 + 2
+        pygame.draw.rect (tile, stone_color, (bx, 2, 56, 26))
+        pygame.draw.rect (tile, highlight_color, (bx, 2, 56, 2))
+        pygame.draw.rect (tile, shadow_color, (bx, 25, 56, 3))
+
+    # Bottom Row: Staggered Offset
+    for col in range(-1,2):
+        bx = col * 60 + 2 
+        pygame.draw.rect(tile, stone_color, (bx, 32, 56, 26))
+        pygame.draw.rect(tile, highlight_color, (bx, 32, 56, 2))
+        pygame.draw.rect(tile, shadow_color, (bx, 55, 56, 3))
+
+    return tile
+
+def create_torch_glow(radius=140):
+    """Pre-renders a soft warm light circle for fast additive blending"""
+    surf = pygame.Surface((radius * 2, radius * 2))
+    surf.fill((0, 0, 0))
+    for r in range(radius, 0, -4):
+        # Smooth quadratic falloff from warm gold center to black edge
+        intensity = (1 - r / radius) ** 2
+        color = (
+            int(110 * intensity), # Red
+            int(60 * intensity), # Green
+            int(15 * intensity) # Blue
+        )
+        pygame.draw.circle(surf, color, (radius, radius), r)
+    return surf
+        
+brick_tile = create_brick_tile()
+torch_glow = create_torch_glow(140)
 
 # ==========================================
 # 4. MAIN GAME LOOP
@@ -237,6 +281,7 @@ while running:
             if player_hp <= 0:
                 print("Game Over")
                 running = False
+                
 
     # Collect healing orbs if missing HP
     for heal in healing[:]:
@@ -251,7 +296,39 @@ while running:
     camera_x = player.centerx - 400
     camera_y = player.centery - 300
 
-    screen.fill((30, 30, 40))
+    parallax_x = int(camera_x * 0.4) % 120
+    parallax_y = int(camera_y * 0.4) % 60
+    for x in range(-parallax_x, 800, 120):
+        for y in range(-parallax_y, 600, 60):
+            screen.blit(brick_tile, (x, y))
+
+    # Draw repeating wall torches & warm light halos on the background wall
+    bg_cam_x = int(camera_x * 0.4)
+    bg_cam_y = int(camera_y * 0.4)
+    torch_spacing = 360  # One torch every 3 brick tiles horizontally
+    torch_world_y = 260  # Wall height where torches are mounted
+
+    first_torch_x = (bg_cam_x // torch_spacing) * torch_spacing
+    for tx_world in range(first_torch_x, bg_cam_x + 800 + torch_spacing, torch_spacing):
+        tx = tx_world - bg_cam_x
+        ty = torch_world_y - bg_cam_y
+
+        # Subtle deterministic flicker per torch using math.sin
+        flicker = math.sin(pygame.time.get_ticks() * 0.012 + tx_world) * 3
+
+        # 1. Warm light glow blended onto the dark bricks
+        glow_pos = (tx - torch_glow.get_width() // 2, int(ty - 14 - torch_glow.get_height() // 2))
+        screen.blit(torch_glow, glow_pos, special_flags=pygame.BLEND_RGB_ADD)
+
+        # 2. Iron wall bracket & wooden torch handle
+        pygame.draw.rect(screen, (20, 20, 24), (tx - 6, ty - 2, 12, 4))
+        pygame.draw.polygon(screen, (95, 58, 30), [(tx - 3, ty - 8), (tx + 3, ty - 8), (tx + 2, ty + 14), (tx - 2, ty + 14)])
+        pygame.draw.rect(screen, (35, 35, 42), (tx - 4, ty - 9, 8, 3))
+
+        # 3. Layered flickering flame (outer orange, inner yellow, white-hot core)
+        pygame.draw.polygon(screen, (255, 110, 20), [(tx - 6, ty - 9), (tx + 6, ty - 9), (tx + flicker * 0.4, ty - 25 - flicker)])
+        pygame.draw.polygon(screen, (255, 210, 60), [(tx - 3, ty - 9), (tx + 3, ty - 9), (tx + flicker * 0.2, ty - 19 - flicker * 0.6)])
+        pygame.draw.circle(screen, (255, 250, 220), (tx, ty - 11), 2)
 
     # Draw platforms
     for plat in platforms:
